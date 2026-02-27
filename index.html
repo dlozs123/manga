@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>漫画库</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=Space+Mono:wght@400;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0e0e0f;
+    --surface: #1a1a1d;
+    --border: #2a2a2e;
+    --accent: #e8c97a;
+    --text: #e8e4dc;
+    --muted: #7a7870;
+    --radius: 6px;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Serif SC', serif;
+    min-height: 100vh;
+  }
+
+  /* ── Header ── */
+  header {
+    padding: 28px 32px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+  }
+  header h1 {
+    font-family: 'Space Mono', monospace;
+    font-size: 1.1rem;
+    letter-spacing: .12em;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  header .count {
+    font-size: .75rem;
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+  }
+
+  /* ── Back button ── */
+  #back-btn {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: .75rem;
+    letter-spacing: .08em;
+    padding: 6px 14px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: border-color .2s, color .2s;
+    margin-left: auto;
+  }
+  #back-btn:hover { border-color: var(--accent); color: var(--accent); }
+  #back-btn svg { width: 14px; height: 14px; }
+
+  /* ── Grid ── */
+  main { padding: 28px 24px 60px; }
+
+  #grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 14px;
+  }
+
+  .card {
+    position: relative;
+    border-radius: var(--radius);
+    overflow: hidden;
+    cursor: pointer;
+    background: var(--surface);
+    aspect-ratio: 3/4;
+    border: 1px solid var(--border);
+    transition: transform .2s, border-color .25s;
+  }
+  .card:hover { transform: translateY(-3px); border-color: var(--accent); }
+  .card img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: opacity .3s;
+  }
+  .card .overlay {
+    position: absolute; inset: 0;
+    background: linear-gradient(to top, rgba(0,0,0,.6) 0%, transparent 50%);
+    opacity: 0;
+    transition: opacity .25s;
+  }
+  .card:hover .overlay { opacity: 1; }
+
+  /* skeleton */
+  .card.loading img { opacity: 0; }
+  .card.loading::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(90deg, var(--surface) 25%, #222224 50%, var(--surface) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s infinite;
+  }
+  @keyframes shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+
+  /* ── Inner page thumbnail grid ── */
+  #inner-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+  }
+  .thumb {
+    aspect-ratio: 3/4;
+    border-radius: var(--radius);
+    overflow: hidden;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition: transform .18s, border-color .2s;
+  }
+  .thumb:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  /* ── Modal ── */
+  #modal {
+    display: none;
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(0,0,0,.92);
+    align-items: center;
+    justify-content: center;
+    touch-action: pan-y;
+  }
+  #modal.active { display: flex; }
+
+  #modal-img-wrap {
+    position: relative;
+    height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #modal-img {
+    max-height: 100dvh;
+    max-width: 100vw;
+    object-fit: contain;
+    display: block;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  /* nav zones — cover full modal left/right halves */
+  .nav-zone {
+    position: fixed; top: 0; bottom: 0;
+    width: 50%;
+    cursor: pointer;
+    z-index: 105;
+  }
+  #zone-prev { left: 0; }
+  #zone-next { right: 0; }
+
+  /* close button */
+  #close-btn {
+    position: fixed; top: 16px; right: 20px;
+    background: rgba(255,255,255,.08);
+    border: 1px solid rgba(255,255,255,.15);
+    color: #fff;
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    font-size: 1.1rem;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 110;
+    transition: background .2s;
+  }
+  #close-btn:hover { background: rgba(255,255,255,.18); }
+
+  /* counter */
+  #modal-counter {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    font-family: 'Space Mono', monospace;
+    font-size: .72rem;
+    color: rgba(255,255,255,.5);
+    pointer-events: none;
+    z-index: 110;
+    background: rgba(0,0,0,.4);
+    padding: 4px 12px;
+    border-radius: 20px;
+  }
+
+  /* page indicator arrows (desktop hint) */
+  .arrow-hint {
+    position: fixed; top: 50%; transform: translateY(-50%);
+    color: rgba(255,255,255,.25);
+    font-size: 2rem;
+    pointer-events: none;
+    z-index: 110;
+    transition: opacity .2s;
+  }
+  #arrow-l { left: 14px; }
+  #arrow-r { right: 14px; }
+
+  /* loading spinner */
+  #modal-spinner {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  #modal-spinner::after {
+    content: '';
+    width: 36px; height: 36px;
+    border: 3px solid rgba(255,255,255,.12);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #modal-spinner.hidden { display: none; }
+
+  /* error state */
+  #load-error {
+    display: none;
+    padding: 48px;
+    text-align: center;
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    font-size: .8rem;
+  }
+
+  /* responsive */
+  @media (max-width: 480px) {
+    #grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+    header { padding: 18px 16px 14px; }
+    main { padding: 16px 12px 60px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>漫画库</h1>
+  <span class="count" id="header-count"></span>
+  <button id="back-btn">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M10 12L6 8l4-4"/>
+    </svg>
+    返回
+  </button>
+</header>
+
+<main>
+  <div id="load-error">加载失败，请检查 manga_list.json 是否存在。</div>
+  <div id="grid"></div>
+</main>
+
+<!-- Modal -->
+<div id="modal">
+  <div class="nav-zone" id="zone-prev"></div>
+  <div class="nav-zone" id="zone-next"></div>
+  <div id="modal-img-wrap">
+    <div id="modal-spinner"></div>
+    <img id="modal-img" src="" alt="">
+  </div>
+</div>
+<button id="close-btn" title="关闭">✕</button>
+<div id="modal-counter"></div>
+<div class="arrow-hint" id="arrow-l">‹</div>
+<div class="arrow-hint" id="arrow-r">›</div>
+
+<script>
+const CDN = 'https://p1.dlozs.top';
+const grid = document.getElementById('grid');
+const headerCount = document.getElementById('header-count');
+const backBtn = document.getElementById('back-btn');
+const loadError = document.getElementById('load-error');
+const modal = document.getElementById('modal');
+const modalImg = document.getElementById('modal-img');
+const modalSpinner = document.getElementById('modal-spinner');
+const modalCounter = document.getElementById('modal-counter');
+const closeBtn = document.getElementById('close-btn');
+const arrowL = document.getElementById('arrow-l');
+const arrowR = document.getElementById('arrow-r');
+
+let mangaData = {};   // { title: [files] }
+let currentImages = [];
+let currentIndex = 0;
+let viewMode = 'home'; // 'home' | 'inner'
+
+// ── Fetch manga list ──
+async function init() {
+  try {
+    const res = await fetch('manga_list.json');
+    if (!res.ok) throw new Error();
+    mangaData = await res.json();
+    renderHome();
+  } catch {
+    loadError.style.display = 'block';
+  }
+}
+
+function imgUrl(folder, file) {
+  return `${CDN}/${encodeURIComponent(folder)}/${encodeURIComponent(file)}`;
+}
+
+// ── Home: cover grid ──
+function renderHome() {
+  viewMode = 'home';
+  grid.id = 'grid';
+  grid.innerHTML = '';
+  backBtn.style.display = 'none';
+  closeBtn.style.display = 'none';
+  arrowL.style.display = 'none';
+  arrowR.style.display = 'none';
+
+  const entries = Object.entries(mangaData);
+  headerCount.textContent = `${entries.length} 本`;
+
+  entries.forEach(([title, files]) => {
+    const cover = files[0];
+    const card = document.createElement('div');
+    card.className = 'card loading';
+
+    const img = document.createElement('img');
+    img.src = imgUrl(title, cover);
+    img.alt = title;
+    img.loading = 'lazy';
+    img.onload = () => card.classList.remove('loading');
+    img.onerror = () => { card.classList.remove('loading'); img.style.opacity = '.3'; };
+
+    const overlay = document.createElement('div');
+    overlay.className = 'overlay';
+
+    card.append(img, overlay);
+    card.addEventListener('click', () => renderInner(title, files));
+    grid.appendChild(card);
+  });
+}
+
+// ── Inner: thumbnail grid ──
+function renderInner(title, files) {
+  viewMode = 'inner';
+  currentImages = files.map(f => imgUrl(title, f));
+
+  grid.innerHTML = '';
+  grid.id = 'inner-grid';
+  headerCount.textContent = `${files.length} 页`;
+  backBtn.style.display = 'flex';
+
+  files.forEach((file, i) => {
+    const thumb = document.createElement('div');
+    thumb.className = 'thumb';
+
+    const img = document.createElement('img');
+    img.src = imgUrl(title, file);
+    img.alt = `p${i+1}`;
+    img.loading = 'lazy';
+
+    thumb.appendChild(img);
+    thumb.addEventListener('click', () => openModal(i));
+    grid.appendChild(thumb);
+  });
+}
+
+backBtn.addEventListener('click', renderHome);
+
+// ── Modal ──
+function openModal(index) {
+  currentIndex = index;
+  modal.classList.add('active');
+  closeBtn.style.display = 'flex';
+  arrowL.style.display = 'block';
+  arrowR.style.display = 'block';
+  document.body.style.overflow = 'hidden';
+  showModalImg(index);
+}
+
+function closeModal() {
+  modal.classList.remove('active');
+  closeBtn.style.display = 'none';
+  arrowL.style.display = 'none';
+  arrowR.style.display = 'none';
+  document.body.style.overflow = '';
+  modalImg.src = '';
+}
+
+function showModalImg(index) {
+  modalSpinner.classList.remove('hidden');
+  modalImg.style.opacity = '0';
+  modalImg.src = currentImages[index];
+  modalCounter.textContent = `${index + 1} / ${currentImages.length}`;
+
+  modalImg.onload = () => {
+    modalSpinner.classList.add('hidden');
+    modalImg.style.transition = 'opacity .2s';
+    modalImg.style.opacity = '1';
+  };
+  modalImg.onerror = () => {
+    modalSpinner.classList.add('hidden');
+    modalImg.style.opacity = '.3';
+  };
+}
+
+function prevImg() {
+  if (currentIndex > 0) { currentIndex--; showModalImg(currentIndex); }
+}
+function nextImg() {
+  if (currentIndex < currentImages.length - 1) { currentIndex++; showModalImg(currentIndex); }
+}
+
+document.getElementById('zone-prev').addEventListener('click', prevImg);
+document.getElementById('zone-next').addEventListener('click', nextImg);
+closeBtn.addEventListener('click', closeModal);
+
+// keyboard
+document.addEventListener('keydown', e => {
+  if (!modal.classList.contains('active')) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') prevImg();
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextImg();
+  if (e.key === 'Escape') closeModal();
+});
+
+// ── Touch: swipe left/right for image nav, swipe down to close ──
+let touchStartX = 0, touchStartY = 0;
+modal.addEventListener('touchstart', e => {
+  touchStartX = e.touches[0].clientX;
+  touchStartY = e.touches[0].clientY;
+}, { passive: true });
+
+modal.addEventListener('touchend', e => {
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  const dy = e.changedTouches[0].clientY - touchStartY;
+
+  if (Math.abs(dy) > Math.abs(dx) && dy > 60) {
+    // swipe down → close
+    closeModal();
+    return;
+  }
+  if (Math.abs(dx) > 40) {
+    dx < 0 ? nextImg() : prevImg();
+  }
+}, { passive: true });
+
+init();
+</script>
+</body>
+</html>
