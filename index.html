@@ -292,10 +292,12 @@ const closeBtn = document.getElementById('close-btn');
 const arrowL = document.getElementById('arrow-l');
 const arrowR = document.getElementById('arrow-r');
 
-let mangaData = {};   // { title: [files] }
+let mangaData = {};
 let currentImages = [];
 let currentIndex = 0;
-let viewMode = 'home'; // 'home' | 'inner'
+let viewMode = 'home';       // 'home' | 'inner'
+let homeScrollY = 0;         // saved home scroll position
+let popHandled = false;      // prevent double-handling
 
 // ── Fetch manga list ──
 async function init() {
@@ -303,7 +305,9 @@ async function init() {
     const res = await fetch('manga_list.json');
     if (!res.ok) throw new Error();
     mangaData = await res.json();
-    renderHome();
+    // Replace initial history entry so we have a clean base state
+    history.replaceState({ view: 'home' }, '');
+    renderHome(false);
   } catch {
     loadError.style.display = 'block';
   }
@@ -313,15 +317,13 @@ function imgUrl(folder, file) {
   return `${CDN}/${encodeURIComponent(folder)}/${encodeURIComponent(file)}`;
 }
 
-// ── Home: cover grid ──
-function renderHome() {
+// ── Home ──
+function renderHome(restoreScroll = true) {
   viewMode = 'home';
   grid.id = 'grid';
   grid.innerHTML = '';
   backBtn.style.display = 'none';
-  closeBtn.style.display = 'none';
-  arrowL.style.display = 'none';
-  arrowR.style.display = 'none';
+  hideModalChrome();
 
   const entries = Object.entries(mangaData);
   headerCount.textContent = `${entries.length} 本`;
@@ -342,12 +344,26 @@ function renderHome() {
     overlay.className = 'overlay';
 
     card.append(img, overlay);
-    card.addEventListener('click', () => renderInner(title, files));
+    card.addEventListener('click', () => navigateToInner(title, files));
     grid.appendChild(card);
   });
+
+  if (restoreScroll) {
+    // Defer until layout is painted
+    requestAnimationFrame(() => window.scrollTo({ top: homeScrollY, behavior: 'instant' }));
+  } else {
+    window.scrollTo(0, 0);
+  }
 }
 
-// ── Inner: thumbnail grid ──
+// ── Navigate to inner (with history push) ──
+function navigateToInner(title, files) {
+  homeScrollY = window.scrollY;
+  history.pushState({ view: 'inner', title }, '');
+  renderInner(title, files);
+}
+
+// ── Inner ──
 function renderInner(title, files) {
   viewMode = 'inner';
   currentImages = files.map(f => imgUrl(title, f));
@@ -363,16 +379,21 @@ function renderInner(title, files) {
 
     const img = document.createElement('img');
     img.src = imgUrl(title, file);
-    img.alt = `p${i+1}`;
+    img.alt = `p${i + 1}`;
     img.loading = 'lazy';
 
     thumb.appendChild(img);
     thumb.addEventListener('click', () => openModal(i));
     grid.appendChild(thumb);
   });
+
+  window.scrollTo(0, 0);
 }
 
-backBtn.addEventListener('click', renderHome);
+// Back button (UI click)
+backBtn.addEventListener('click', () => {
+  history.back(); // triggers popstate → goHome
+});
 
 // ── Modal ──
 function openModal(index) {
@@ -383,15 +404,22 @@ function openModal(index) {
   arrowR.style.display = 'block';
   document.body.style.overflow = 'hidden';
   showModalImg(index);
+  // Push a state so back button closes modal instead of leaving inner page
+  history.pushState({ view: 'modal' }, '');
 }
 
-function closeModal() {
+function closeModal(pushBack = false) {
   modal.classList.remove('active');
+  hideModalChrome();
+  document.body.style.overflow = '';
+  modalImg.src = '';
+  if (pushBack) history.back();
+}
+
+function hideModalChrome() {
   closeBtn.style.display = 'none';
   arrowL.style.display = 'none';
   arrowR.style.display = 'none';
-  document.body.style.overflow = '';
-  modalImg.src = '';
 }
 
 function showModalImg(index) {
@@ -420,17 +448,66 @@ function nextImg() {
 
 document.getElementById('zone-prev').addEventListener('click', prevImg);
 document.getElementById('zone-next').addEventListener('click', nextImg);
-closeBtn.addEventListener('click', closeModal);
+
+// Close button: just close the modal UI; popstate will fire via history.back inside closeModal
+closeBtn.addEventListener('click', () => {
+  modal.classList.remove('active');
+  hideModalChrome();
+  document.body.style.overflow = '';
+  modalImg.src = '';
+  history.back(); // pop the 'modal' state → back to 'inner'
+});
+
+// ── History / back-button handling ──
+window.addEventListener('popstate', e => {
+  const state = e.state;
+  if (!state) return;
+
+  if (state.view === 'modal') {
+    // Navigated forward to modal — shouldn't normally happen
+    return;
+  }
+
+  if (state.view === 'inner') {
+    // Came back from modal → just close modal UI, stay in inner
+    if (modal.classList.contains('active')) {
+      modal.classList.remove('active');
+      hideModalChrome();
+      document.body.style.overflow = '';
+      modalImg.src = '';
+    }
+    return;
+  }
+
+  if (state.view === 'home') {
+    // Came back from inner (or modal popped twice)
+    if (modal.classList.contains('active')) {
+      // Edge case: modal was open, two pops happened fast — just close modal
+      modal.classList.remove('active');
+      hideModalChrome();
+      document.body.style.overflow = '';
+      modalImg.src = '';
+      return;
+    }
+    renderHome(true);
+  }
+});
 
 // keyboard
 document.addEventListener('keydown', e => {
   if (!modal.classList.contains('active')) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') prevImg();
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextImg();
-  if (e.key === 'Escape') closeModal();
+  if (e.key === 'Escape') {
+    modal.classList.remove('active');
+    hideModalChrome();
+    document.body.style.overflow = '';
+    modalImg.src = '';
+    history.back();
+  }
 });
 
-// ── Touch: swipe left/right for image nav, swipe down to close ──
+// ── Touch: swipe left/right → nav, swipe down → close ──
 let touchStartX = 0, touchStartY = 0;
 modal.addEventListener('touchstart', e => {
   touchStartX = e.touches[0].clientX;
@@ -442,8 +519,11 @@ modal.addEventListener('touchend', e => {
   const dy = e.changedTouches[0].clientY - touchStartY;
 
   if (Math.abs(dy) > Math.abs(dx) && dy > 60) {
-    // swipe down → close
-    closeModal();
+    modal.classList.remove('active');
+    hideModalChrome();
+    document.body.style.overflow = '';
+    modalImg.src = '';
+    history.back();
     return;
   }
   if (Math.abs(dx) > 40) {
